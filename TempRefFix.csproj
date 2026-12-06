@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  
+  <PropertyGroup>
+    <AssemblyTitle>TempRefFix</AssemblyTitle>
+    <Description>Temporary refrigerator temperature fix</Description>
+    <Copyright>Tollifer</Copyright>
+    <SupportedBuild>764961</SupportedBuild>
+    <StaticID>Tollifer.TempRefFix</StaticID>
+
+    <AssemblyVersion>2026.1203.1</AssemblyVersion>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+  </PropertyGroup>
+  
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+  </PropertyGroup>
+  
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>none</DebugType>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  
+  <PropertyGroup>
+    <InstallFolder>$(USERPROFILE)\Documents\Klei\OxygenNotIncluded\mods\local\$(MSBuildProjectName)</InstallFolder>
+    <GameManaged>G:\OxygenNotIncluded\OxygenNotIncluded_Data\Managed</GameManaged>
+  </PropertyGroup>
+  
+  <ItemGroup>
+    <Reference        Include="0Harmony"                  HintPath="$(GameManaged)\0Harmony.dll"    />
+    <Reference        Include="Assembly-CSharp"           HintPath="$(GameManaged)\Assembly-CSharp.dll" />
+    <Reference        Include="Assembly-CSharp-firstpass" HintPath="$(GameManaged)\Assembly-CSharp-firstpass.dll"  />
+    <Reference        Include="UnityEngine.CoreModule"    HintPath="$(GameManaged)\UnityEngine.CoreModule.dll" />
+    <Reference        Include="UnityEngine.UI"            HintPath="$(GameManaged)\UnityEngine.UI.dll" />
+    
+    <PackageReference Include="ILRepack.Lib.MSBuild.Task" Version="*" PrivateAssets="all" />
+    <PackageReference Include="Newtonsoft.Json"           Version="*" />
+    <PackageReference Include="PLib"                      Version="*" />
+  </ItemGroup>
+  
+  <PropertyGroup>
+    <IsILRepackEnabled>false</IsILRepackEnabled>
+  </PropertyGroup>
+  
+  <Target Name="CopyDLLToGame" AfterTargets="ILRepacker">
+    <Copy SourceFiles="$(InstallFolder)\$(TargetFileName)"  DestinationFiles="$(InstallFolder)\$(TargetFileName).bak" Condition="Exists('$(InstallFolder)\$(TargetFileName)')" />
+    <Copy SourceFiles="$(TargetPath)"                       DestinationFiles="$(InstallFolder)\$(TargetFileName)" />
+  </Target>
+  
+  <Target Name="WriteYamls" AfterTargets="CopyDLLToGame">
+    <WriteLinesToFile File="$(InstallFolder)\mod.yaml"      Overwrite="true" Lines="&#xD;&#xA;                      title: &quot;$(AssemblyTitle)&quot;;&#xD;&#xA;                           description: &quot;$(Description)&quot;;&#xD;&#xA;                      staticID: $(StaticID)" />
+    <WriteLinesToFile File="$(InstallFolder)\mod_info.yaml" Overwrite="true" Lines="&#xD;&#xA;                      minimumSupportedBuild: $(SupportedBuild);&#xD;&#xA;                      version: $(AssemblyVersion);&#xD;&#xA;                                  APIVersion: 2" />
+  </Target>
+  
+</Project>
