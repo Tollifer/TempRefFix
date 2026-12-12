@@ -1,5 +1,4 @@
-﻿using System.Collections.Generic;
-using System.Reflection;
+﻿using System;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using UnityEngine;
@@ -14,88 +13,104 @@ public class TempRefFix
     }
     
     private static readonly ConditionalWeakTable<SimTemperatureTransfer, OriginalSurfaceArea>
-        OriginalSurfaceAreas = new();
-
-    private static readonly MethodInfo UnregisterMethod =
-        AccessTools.Method(typeof(SimTemperatureTransfer), "SimUnregister");
-
-    private static readonly MethodInfo RegisterMethod =
-        AccessTools.Method(typeof(SimTemperatureTransfer), "SimRegister");
+        OSACache = new();
     
-    private static void UpdateSurfaceAreas(RefrigeratorController.StatesInstance instance)
+    private static readonly ConditionalWeakTable<Storage, StrongBox<bool>>
+        RefrigeratorCache = new();
+    
+    private static readonly Action<SimTemperatureTransfer> UnregisterMethod =
+        AccessTools.MethodDelegate<Action<SimTemperatureTransfer>>(
+            AccessTools.Method(typeof(SimTemperatureTransfer), "SimUnregister"));
+    
+    private static readonly Action<SimTemperatureTransfer> RegisterMethod =
+        AccessTools.MethodDelegate<Action<SimTemperatureTransfer>>(
+            AccessTools.Method(typeof(SimTemperatureTransfer), "SimRegister"));
+    
+    private static readonly AccessTools.FieldRef<SimulatedTemperatureAdjuster, Storage> StorageRef = 
+        AccessTools.FieldRefAccess<SimulatedTemperatureAdjuster, Storage>("storage");
+    
+    private static readonly AccessTools.FieldRef<SimulatedTemperatureAdjuster, bool> ActiveRef =
+        AccessTools.FieldRefAccess<SimulatedTemperatureAdjuster, bool>("active");
+    
+    private static bool IsRefrigerator(Storage storage)
     {
-        if (instance.storage == null)
+        if (storage == null)
+            return false;
+
+        return RefrigeratorCache.GetValue(
+            storage,
+            store => new StrongBox<bool>(store.gameObject.GetDef<RefrigeratorController.Def>() != null)
+            ).Value;
+    }
+    
+    private static void UpdateSurfaceAreas(GameObject item, bool isolated)
+    {
+        if (item == null)
             return;
 
-        float isolateBelowTemperature = instance.def.simulatedInternalTemperature
-                                        + instance.def.activeCoolingStartBuffer;
-
-        foreach (GameObject item in instance.storage.items)
-        {
-            if (item == null)
-                continue;
-
-            SimTemperatureTransfer transfer = item.GetComponent<SimTemperatureTransfer>();
-            PrimaryElement primaryElement = item.GetComponent<PrimaryElement>();
-            if (transfer == null || primaryElement == null)
-                continue;
-
-            OriginalSurfaceArea original = OriginalSurfaceAreas.GetValue(
-                transfer,
-                component => new OriginalSurfaceArea(component.SurfaceArea));
-            float targetSurfaceArea = primaryElement.Temperature < isolateBelowTemperature
-                ? 0f
-                : original.Value;
-            if (Mathf.Approximately(transfer.SurfaceArea, targetSurfaceArea))
-                continue;
-
-            UnregisterMethod.Invoke(transfer, null);
-            transfer.SurfaceArea = targetSurfaceArea;
-            RegisterMethod.Invoke(transfer, null);
-        }
-    }
-
-    [HarmonyPatch]
-    public class RefrigeratorPatch
-    {
-        static IEnumerable<MethodBase> TargetMethods()
-        {
-            string[] configNames =
-            [
-                nameof(RefrigeratorController.StatesInstance.SetEnergySaver),
-                nameof(RefrigeratorController.StatesInstance.RefreshTemperatureAdjuster)
-            ];
-
-            foreach (string name in configNames)
-            {
-                yield return AccessTools.Method(typeof(RefrigeratorController.StatesInstance), name);
-            }
-        }
+        SimTemperatureTransfer transfer = item.GetComponent<SimTemperatureTransfer>();
+        if (transfer == null)
+            return;
         
-        public static void Postfix(
-            RefrigeratorController.StatesInstance __instance)
+        OriginalSurfaceArea original = OSACache.GetValue(
+            transfer,
+            component => new OriginalSurfaceArea(component.SurfaceArea));
+        float targetSurfaceArea = isolated ? 0f : original.Value;
+        
+        if (Mathf.Approximately(transfer.SurfaceArea, targetSurfaceArea))
+            return;
+
+        UnregisterMethod(transfer);
+        transfer.SurfaceArea = targetSurfaceArea;
+        RegisterMethod(transfer);
+    }
+    
+    private static void UpdateAllItems(SimulatedTemperatureAdjuster __instance, bool isolated)
+    {
+        Storage storage = StorageRef(__instance);
+        if (!IsRefrigerator(storage))
+            return;
+        
+        foreach (GameObject item in storage.items)
         {
-            UpdateSurfaceAreas(__instance);
+            UpdateSurfaceAreas(item, isolated);
         }
     }
     
-    [HarmonyPatch(typeof(Storage), "ApplyStoredItemModifiers")]
-    public class StorageItemRemovedPatch
+    [HarmonyPatch(typeof(SimulatedTemperatureAdjuster), "OnStorageChanged")]
+    public class OnStorageChangedPatch
     {
-        public static void Postfix(GameObject go, bool is_stored)
+        public static void Postfix(SimulatedTemperatureAdjuster __instance, object data)
         {
-            if (is_stored || go == null)
+            if (data is not GameObject item)
                 return;
 
-            SimTemperatureTransfer transfer = go.GetComponent<SimTemperatureTransfer>();
-            if (transfer == null
-                || !OriginalSurfaceAreas.TryGetValue(transfer, out OriginalSurfaceArea original)
-                || Mathf.Approximately(transfer.SurfaceArea, original.Value))
+            Storage storage = StorageRef(__instance);
+            if (!IsRefrigerator(storage))
                 return;
-
-            UnregisterMethod.Invoke(transfer, null);
-            transfer.SurfaceArea = original.Value;
-            RegisterMethod.Invoke(transfer, null);
+            
+            bool active = ActiveRef(__instance);
+            bool shouldIsolate = active && storage.items.Contains(item);
+            
+            UpdateSurfaceAreas(item, shouldIsolate);
+        }
+    }
+    
+    [HarmonyPatch(typeof(SimulatedTemperatureAdjuster), "OnActivechanged")]
+    public class OnActivechangedPatch
+    {
+        public static void Postfix(SimulatedTemperatureAdjuster __instance)
+        {
+            UpdateAllItems(__instance, ActiveRef(__instance));
+        }
+    }
+    
+    [HarmonyPatch(typeof(SimulatedTemperatureAdjuster), nameof(SimulatedTemperatureAdjuster.CleanUp))]
+    public class CleanUpPatch
+    {
+        public static void Prefix(SimulatedTemperatureAdjuster __instance)
+        {
+            UpdateAllItems(__instance, false);
         }
     }
 }

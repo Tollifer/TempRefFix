@@ -7,7 +7,7 @@
     <SupportedBuild>764961</SupportedBuild>
     <StaticID>Tollifer.TempRefFix</StaticID>
 
-    <AssemblyVersion>2026.1203.1</AssemblyVersion>
+    <AssemblyVersion>2026.1212.1</AssemblyVersion>
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
