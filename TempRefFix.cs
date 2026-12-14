@@ -16,7 +16,7 @@ public class TempRefFix
         OSACache = new();
     
     private static readonly ConditionalWeakTable<Storage, StrongBox<bool>>
-        RefrigeratorCache = new();
+        StorageCache = new();
     
     private static readonly Action<SimTemperatureTransfer> UnregisterMethod =
         AccessTools.MethodDelegate<Action<SimTemperatureTransfer>>(
@@ -25,6 +25,10 @@ public class TempRefFix
     private static readonly Action<SimTemperatureTransfer> RegisterMethod =
         AccessTools.MethodDelegate<Action<SimTemperatureTransfer>>(
             AccessTools.Method(typeof(SimTemperatureTransfer), "SimRegister"));
+
+    private static readonly Action<SimulatedTemperatureAdjuster, SimTemperatureTransfer> AdjRegMethod =
+        AccessTools.MethodDelegate<Action<SimulatedTemperatureAdjuster, SimTemperatureTransfer>>(
+            AccessTools.Method(typeof(SimulatedTemperatureAdjuster), "Register"));
     
     private static readonly AccessTools.FieldRef<SimulatedTemperatureAdjuster, Storage> StorageRef = 
         AccessTools.FieldRefAccess<SimulatedTemperatureAdjuster, Storage>("storage");
@@ -37,13 +41,12 @@ public class TempRefFix
         if (storage == null)
             return false;
 
-        return RefrigeratorCache.GetValue(
+        return StorageCache.GetValue(
             storage,
-            store => new StrongBox<bool>(store.gameObject.GetDef<RefrigeratorController.Def>() != null)
-            ).Value;
+            store => new StrongBox<bool>(store.gameObject.GetDef<RefrigeratorController.Def>() != null)).Value;
     }
     
-    private static void UpdateSurfaceAreas(GameObject item, bool isolated)
+    private static void UpdateSurfaceAreas(SimulatedTemperatureAdjuster adjuster, GameObject item, bool isolated)
     {
         if (item == null)
             return;
@@ -56,13 +59,17 @@ public class TempRefFix
             transfer,
             component => new OriginalSurfaceArea(component.SurfaceArea));
         float targetSurfaceArea = isolated ? 0f : original.Value;
-        
-        if (Mathf.Approximately(transfer.SurfaceArea, targetSurfaceArea))
-            return;
 
-        UnregisterMethod(transfer);
-        transfer.SurfaceArea = targetSurfaceArea;
-        RegisterMethod(transfer);
+        if (!Mathf.Approximately(transfer.SurfaceArea, targetSurfaceArea))
+        {
+            UnregisterMethod(transfer);
+            transfer.SurfaceArea = targetSurfaceArea;
+            RegisterMethod(transfer);
+            if (isolated && adjuster != null)
+            {
+                AdjRegMethod(adjuster, transfer);
+            }
+        }
     }
     
     private static void UpdateAllItems(SimulatedTemperatureAdjuster __instance, bool isolated)
@@ -73,7 +80,7 @@ public class TempRefFix
         
         foreach (GameObject item in storage.items)
         {
-            UpdateSurfaceAreas(item, isolated);
+            UpdateSurfaceAreas(__instance, item, isolated);
         }
     }
     
@@ -92,7 +99,7 @@ public class TempRefFix
             bool active = ActiveRef(__instance);
             bool shouldIsolate = active && storage.items.Contains(item);
             
-            UpdateSurfaceAreas(item, shouldIsolate);
+            UpdateSurfaceAreas(__instance, item, shouldIsolate);
         }
     }
     
